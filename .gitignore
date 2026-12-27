@@ -1,0 +1,7 @@
+node_modules/
+compushub.db
+compushub.db-shm
+compushub.db-wal
+.env
+.env.*
+!.env.example
