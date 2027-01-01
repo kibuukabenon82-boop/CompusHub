@@ -333,6 +333,8 @@ checkoutModal.addEventListener("click", (event) => {
 document.querySelector("#checkout-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  const errorElement = document.querySelector("#checkout-error");
+  errorElement.hidden = true;
   const formData = new FormData(form);
   const name = formData.get("name").trim();
   const orderItems = [...cart.values()].map((item) => ({
@@ -356,8 +358,16 @@ document.querySelector("#checkout-form").addEventListener("submit", async (event
     order.total = saved.total;
     order.customer_email = saved.emailSaved ? order.email : null;
     orders.unshift(order);
-  } catch {
-    showToast("Could not place order");
+  } catch (error) {
+    console.error("Could not place order:", error);
+    const errorCode = error.code ? ` (${error.code})` : "";
+    const setupHint = error.code === "PGRST202" || error.code === "42883"
+      ? " Check that the order SQL setup was run successfully in Supabase."
+      : error.code === "42501"
+        ? " Supabase denied access to the order function; check its grants."
+        : "";
+    errorElement.textContent = `Could not place order${errorCode}: ${error.message || "Unknown Supabase error."}${setupHint}`;
+    errorElement.hidden = false;
     return;
   }
   document.querySelector("#customer-name").textContent = name.split(" ")[0] || "student";
