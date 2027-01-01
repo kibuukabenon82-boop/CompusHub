@@ -164,15 +164,23 @@ async function deleteProduct(id) {
 }
 
 async function saveOrder(order) {
-  const { data, error } = await db.rpc("place_order", {
+  const orderParams = {
     p_customer: order.customer,
     p_phone: order.phone,
     p_location: order.location,
     p_address: order.address,
     p_items: order.items.map(({ id, quantity }) => ({ id: String(id), quantity }))
+  };
+  const { data, error } = await db.rpc("place_order", {
+    ...orderParams,
+    p_customer_email: order.email
   });
-  if (error) throw error;
-  return { id: data[0].order_id, total: data[0].order_total };
+  if (!error) return { id: data[0].order_id, total: data[0].order_total, emailSaved: true };
+  if (error.code !== "PGRST202") throw error;
+
+  const { data: legacyData, error: legacyError } = await db.rpc("place_order", orderParams);
+  if (legacyError) throw legacyError;
+  return { id: legacyData[0].order_id, total: legacyData[0].order_total, emailSaved: false };
 }
 
 async function updateOrderStatus(id, status, statusMessage) {
@@ -336,6 +344,7 @@ document.querySelector("#checkout-form").addEventListener("submit", async (event
   const order = {
     customer: name,
     phone: formData.get("phone"),
+    email: formData.get("email").trim(),
     location: formData.get("location"),
     address: formData.get("address"),
     items: orderItems,
@@ -344,6 +353,8 @@ document.querySelector("#checkout-form").addEventListener("submit", async (event
   try {
     const saved = await saveOrder(order);
     order.id = saved.id;
+    order.total = saved.total;
+    order.customer_email = saved.emailSaved ? order.email : null;
     orders.unshift(order);
   } catch {
     showToast("Could not place order");
@@ -357,6 +368,7 @@ document.querySelector("#checkout-form").addEventListener("submit", async (event
   cart.clear();
   renderCart();
   form.reset();
+  if (!order.customer_email) showToast("Order placed. Email receipt setup is still pending.");
 });
 
 document.querySelector("#continue-shopping").addEventListener("click", closeCheckout);
@@ -608,7 +620,7 @@ function renderAdminOrders() {
       <tbody>${orders.map((order) => `
         <tr>
           <td><strong>${escapeHtml(order.id)}</strong></td>
-          <td>${escapeHtml(order.customer)}<br><small>${escapeHtml(order.phone)}</small></td>
+          <td>${escapeHtml(order.customer)}<br><small>${escapeHtml(order.phone)}</small><br><small>${escapeHtml(order.customer_email || order.email || "No email saved")}</small></td>
           <td>${escapeHtml(order.location)}<br><small>${escapeHtml(order.address)}</small></td>
           <td>${formatPrice(order.total)}</td>
           <td>
@@ -618,7 +630,9 @@ function renderAdminOrders() {
               </select>
               <input type="text" maxlength="240" data-order-message="${escapeHtml(order.id)}" value="${escapeHtml(order.status_message || "")}" placeholder="Customer update" aria-label="Customer update for ${escapeHtml(order.id)}" />
               <button class="admin-order-save" type="button" data-save-order-status="${escapeHtml(order.id)}">Save & notify</button>
+              <button class="admin-order-save" type="button" data-email-receipt="${escapeHtml(order.id)}"${order.customer_email || order.email ? "" : " disabled"}>Email receipt</button>
               <small class="order-update-error" data-order-error="${escapeHtml(order.id)}" role="alert" hidden></small>
+              <small class="order-update-error" data-receipt-error="${escapeHtml(order.id)}" role="alert" hidden></small>
             </div>
           </td>
         </tr>`).join("")}</tbody>
@@ -652,6 +666,39 @@ function renderAdminOrders() {
           : error.code === "42501"
             ? "Supabase denied the update. Confirm this admin account has the admin role and the orders_admin_update policy is installed."
             : error.message || "Could not update order status.";
+        errorElement.textContent = message;
+        errorElement.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
+
+  document.querySelector("#admin-orders").querySelectorAll("[data-email-receipt]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const order = orders.find((item) => String(item.id) === button.dataset.emailReceipt);
+      const update = button.closest("[data-order-update]");
+      const errorElement = update.querySelector("[data-receipt-error]");
+      errorElement.hidden = true;
+      button.disabled = true;
+      try {
+        const { data, error } = await db.functions.invoke("email-receipt", {
+          body: { orderId: order.id }
+        });
+        if (error) {
+          let message = error.message || "Could not send receipt.";
+          if (error.context instanceof Response) {
+            const responseBody = await error.context.clone().json().catch(() => null);
+            if (typeof responseBody?.error === "string") message = responseBody.error;
+          }
+          throw new Error(message);
+        }
+        if (data?.error) throw new Error(data.error);
+        showToast(`Receipt sent to ${order.customer_email || order.email}`);
+      } catch (error) {
+        const message = error.message?.includes("Failed to send a request to the Edge Function")
+          ? "The email-receipt Edge Function is not deployed or is unreachable."
+          : error.message || "Could not send receipt.";
         errorElement.textContent = message;
         errorElement.hidden = false;
       } finally {
