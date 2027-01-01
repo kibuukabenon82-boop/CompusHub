@@ -21,6 +21,5 @@ The publishable key is designed to be visible in browser code. Never put a Supab
 ## Email receipts
 
 1. Run `supabase/migrations/20270101_email_receipts.sql` in the Supabase SQL Editor. It adds customer email and item snapshots to orders and wraps the existing `place_order` RPC so prices are read from the database. Until this migration is applied, checkout falls back to the existing order RPC and places orders without saving the email.
-2. In Supabase **Project Settings > Edge Functions > Secrets**, set `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The sender address must be verified with Resend. Do not put these secrets in the website or repository.
-3. Deploy `supabase/functions/email-receipt` with the Supabase CLI (`supabase functions deploy email-receipt --project-ref whszrnlylrnqzjetmtgr`).
-4. Customers enter an email during checkout. Admins can send a receipt from the order row. Orders created before this migration have no saved email or item snapshot and cannot receive a receipt through the button.
+2. The receipt button calls the deployed `quick-action` Edge Function at `https://whszrnlylrnqzjetmtgr.supabase.co/functions/v1/quick-action` with a JSON body containing the order ID. Configure that function with any provider secrets it requires, in Supabase Edge Function secrets; never put secrets in the website or repository.
+3. Customers enter an email during checkout. Admins can send a receipt from the order row. Orders created before this migration have no saved email or item snapshot and cannot receive a receipt through the button.

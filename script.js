@@ -682,7 +682,7 @@ function renderAdminOrders() {
       errorElement.hidden = true;
       button.disabled = true;
       try {
-        const { data, error } = await db.functions.invoke("email-receipt", {
+        const { data, error } = await db.functions.invoke("quick-action", {
           body: { orderId: order.id }
         });
         if (error) {
@@ -697,7 +697,7 @@ function renderAdminOrders() {
         showToast(`Receipt sent to ${order.customer_email || order.email}`);
       } catch (error) {
         const message = error.message?.includes("Failed to send a request to the Edge Function")
-          ? "The email-receipt Edge Function is not deployed or is unreachable."
+          ? "The quick-action Edge Function is not deployed or is unreachable."
           : error.message || "Could not send receipt.";
         errorElement.textContent = message;
         errorElement.hidden = false;
